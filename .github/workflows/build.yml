@@ -39,8 +39,7 @@ jobs:
 
       - name: Apply Manual Hooks (5.4)
         run: |
-          # Download and run community manual hook patch script
-          curl -LSs "https://raw.githubusercontent.com/JackA1ltman/NonGKI_Kernel_Build_2nd/main/syscall_hook_patches.sh" -o syscall_hook_patches.sh
+          curl -LSs "https://raw.githubusercontent.com/JackA1ltman/NonGKI_Kernel_Build_2nd/mainline/Patches/syscall_hook_patches.sh" -o syscall_hook_patches.sh
           chmod +x syscall_hook_patches.sh
           bash syscall_hook_patches.sh
 
