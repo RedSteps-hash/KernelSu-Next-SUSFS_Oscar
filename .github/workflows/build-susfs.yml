@@ -25,22 +25,18 @@ jobs:
 
       - name: Fetch AOSP Clang, SUSFS 2.4.0 & 5.4 Backport Patches
         run: |
-          AOSP_HOST="android.googlesource"
-          AOSP_PATH="platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/main/clang-r487747c.tar.gz"
-          CLANG_URL="https://${AOSP_HOST}.com/${AOSP_PATH}"
+          GH_HOST="github"
+          CLANG_REPO="msft-mirror-aosp/platform.prebuilts.clang.host.linux-x86"
+          git clone --depth=1 -b main "https://${GH_HOST}.com/${CLANG_REPO}.git" clang_repo
+          mv clang_repo/clang-r487747c clang
+          rm -rf clang_repo
 
           GL_HOST="gitlab"
           SUSFS_REPO="simonpunk/susfs4ksu.git"
           SUSFS_URL="https://${GL_HOST}.com/${SUSFS_REPO}"
 
-          GH_HOST="github"
           NONGKI_REPO="JackA1ltman/NonGKI_Kernel_Build_2nd.git"
           NONGKI_URL="https://${GH_HOST}.com/${NONGKI_REPO}"
-
-          mkdir -p clang && cd clang
-          curl -fL "$CLANG_URL" -o clang.tar.gz
-          tar -xzf clang.tar.gz && rm clang.tar.gz
-          cd ..
 
           git clone "$SUSFS_URL" -b v2.4.0 susfs4ksu || \
             git clone "$SUSFS_URL" -b gki-android12-5.10 susfs4ksu
