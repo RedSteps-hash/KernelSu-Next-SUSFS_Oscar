@@ -1,0 +1,195 @@
+name: Build Realme SM6375 oscar (KSU-Next v3.4.2 + SUSFS v2.4.0)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Free Disk Space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          df -h
+
+      - name: Install Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bc bison build-essential ccache curl flex git libelf-dev libssl-dev lld llvm python3 unzip zip zstd
+
+      - name: Checkout Kernel Source
+        uses: actions/checkout@v4
+        with:
+          depth: 1
+
+      - name: Setup AOSP Clang (r487747c)
+        run: |
+          GH_HOST="github"
+          CLANG_REPO="msft-mirror-aosp/platform.prebuilts.clang.host.linux-x86"
+          git clone --depth=1 --filter=blob:none --sparse -b android14-qpr2-release "https://${GH_HOST}.com/${CLANG_REPO}.git" clang_repo
+          cd clang_repo && git sparse-checkout set clang-r487747c && cd ..
+          mv clang_repo/clang-r487747c clang
+          rm -rf clang_repo
+
+      - name: Setup KernelSU-Next v3.4.2
+        run: |
+          rm -rf KernelSU-Next drivers/kernelsu
+          GH_HOST="github"
+          KSUN_REPO="KernelSU-Next/KernelSU-Next.git"
+          git clone -b legacy "https://${GH_HOST}.com/${KSUN_REPO}" KernelSU-Next || \
+            git clone -b next "https://${GH_HOST}.com/${KSUN_REPO}" KernelSU-Next
+          cd KernelSU-Next
+          git checkout v3.4.2
+          cd ..
+          ln -sf ../KernelSU-Next/kernel drivers/kernelsu
+
+      - name: Apply Manual Hooks & Backport path_umount (5.4)
+        run: |
+          RAW_HOST="raw.githubusercontent"
+          HOOK_SCRIPT="JackA1ltman/NonGKI_Kernel_Build_2nd/mainline/Patches/syscall_hook_patches.sh"
+          curl -fLSs "https://${RAW_HOST}.com/${HOOK_SCRIPT}" -o syscall_hook_patches.sh
+          chmod +x syscall_hook_patches.sh
+          bash syscall_hook_patches.sh || true
+
+          python3 - <<'EOF'
+          with open("fs/namespace.c", "r") as f:
+              ns = f.read()
+          if "int path_umount(" not in ns:
+              target = "/*\n * Now umount can handle mount points as well as block devices."
+              if target not in ns:
+                  target = "int ksys_umount("
+              backport = """static int can_umount(const struct path *path, int flags)
+          {
+          \tstruct mount *mnt = real_mount(path->mnt);
+          \tif (flags & ~(MNT_FORCE | MNT_DETACH | MNT_EXPIRE | UMOUNT_NOFOLLOW))
+          \t\treturn -EINVAL;
+          \tif (!may_mount())
+          \t\treturn -EPERM;
+          \tif (path->dentry != path->mnt->mnt_root)
+          \t\treturn -EINVAL;
+          \tif (!check_mnt(mnt))
+          \t\treturn -EINVAL;
+          \tif (mnt->mnt.mnt_flags & MNT_LOCKED)
+          \t\treturn -EINVAL;
+          \tif (flags & MNT_FORCE && !capable(CAP_SYS_ADMIN))
+          \t\treturn -EPERM;
+          \treturn 0;
+          }
+
+          int path_umount(struct path *path, int flags)
+          {
+          \tstruct mount *mnt = real_mount(path->mnt);
+          \tint ret;
+          \tret = can_umount(path, flags);
+          \tif (!ret)
+          \t\tret = do_umount(mnt, flags);
+          \tdput(path->dentry);
+          \tmntput_no_expire(mnt);
+          \treturn ret;
+          }
+          """
+              ns = ns.replace(target, backport + target, 1)
+              with open("fs/namespace.c", "w") as f:
+                  f.write(ns)
+
+          with open("fs/internal.h", "r") as f:
+              ih = f.read()
+          if "path_umount(" not in ih:
+              decl = "extern int path_umount(struct path *path, int flags);\n"
+              if "extern int ksys_umount(" in ih:
+                  ih = ih.replace("extern int ksys_umount(", decl + "extern int ksys_umount(", 1)
+              else:
+                  ih = ih + "\n" + decl
+              with open("fs/internal.h", "w") as f:
+                  f.write(ih)
+          EOF
+
+      - name: Setup SUSFS v2.4.0 (QGKI 5.4 Backport) & Patch KSU-Next
+        run: |
+          GH_HOST="github"
+          SUSFS_54_REPO="limtis0/susfs-240-qgki54.git"
+          git clone --depth=1 "https://${GH_HOST}.com/${SUSFS_54_REPO}" susfs_240
+          bash susfs_240/scripts/apply.sh "$PWD" || true
+
+          # Patch KernelSU-Next so CONFIG_KSU_SUSFS symbols and hooks are active
+          if [ -f "susfs_240/patches/10_enable_susfs_for_ksu.patch" ]; then
+            patch -d KernelSU-Next -p1 --fuzz=3 < susfs_240/patches/10_enable_susfs_for_ksu.patch || true
+          else
+            GL_HOST="gitlab"
+            SUSFS_REPO="simonpunk/susfs4ksu.git"
+            git clone --depth=1 -b v2.4.0 "https://${GL_HOST}.com/${SUSFS_REPO}" susfs4ksu || \
+              git clone --depth=1 -b gki-android12-5.10 "https://${GL_HOST}.com/${SUSFS_REPO}" susfs4ksu
+            patch -d KernelSU-Next -p1 --fuzz=3 < susfs4ksu/kernel_patches/KernelSU/10_enable_susfs_for_ksu.patch || true
+          fi
+
+      - name: Upload patch rejects
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: patch-rejects
+          path: |
+            **/*.rej
+            **/*.orig
+
+      - name: Configure & Build Kernel
+        run: |
+          export PATH="$PWD/clang/bin:$PATH"
+          make O=out ARCH=arm64 vendor/holi-qgki_defconfig vendor/debugfs.config
+
+          ./scripts/config --file out/.config \
+            -e KSU \
+            -e KSU_MANUAL_HOOK \
+            -d KSU_KPROBE_HOOK \
+            -e KSU_SUSFS \
+            -e KSU_SUSFS_SUS_PATH \
+            -e KSU_SUSFS_SUS_MOUNT \
+            -e KSU_SUSFS_SUS_KSTAT \
+            -e KSU_SUSFS_TRY_UMOUNT \
+            -e KSU_SUSFS_SPOOF_UNAME \
+            -e KSU_SUSFS_ENABLE_LOG \
+            -e KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS \
+            -e KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG \
+            -e KSU_SUSFS_OPEN_REDIRECT \
+            -e KSU_SUSFS_SUS_MAP \
+            -e SECTION_MISMATCH_WARN_ONLY
+
+          make O=out ARCH=arm64 olddefconfig
+          make -j$(nproc --all) O=out ARCH=arm64 \
+            CC=clang \
+            LLVM=1 \
+            LLVM_IAS=1 \
+            LD=ld.lld \
+            AR=llvm-ar \
+            NM=llvm-nm \
+            OBJCOPY=llvm-objcopy \
+            OBJDUMP=llvm-objdump \
+            STRIP=llvm-strip \
+            CROSS_COMPILE=aarch64-linux-gnu- \
+            CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
+            Image dtbs
+
+      - name: Package AnyKernel3 (oscar)
+        run: |
+          GH_HOST="github"
+          AK3_REPO="osm0sis/AnyKernel3.git"
+          git clone --depth=1 "https://${GH_HOST}.com/${AK3_REPO}" anykernel
+          cp out/arch/arm64/boot/Image anykernel/
+          find out/arch/arm64/boot/dts/vendor/qcom -name "*.dtb" -exec cat {} + > anykernel/dtb || true
+          sed -i 's/do.devicecheck=1/do.devicecheck=1/' anykernel/anykernel.sh
+          sed -i 's/device.name1=.*/device.name1=oscar/' anykernel/anykernel.sh
+          sed -i 's/device.name2=.*/device.name2=RMX3472/' anykernel/anykernel.sh
+          sed -i 's/device.name3=.*/device.name3=RMX3471/' anykernel/anykernel.sh
+          sed -i 's/block=\/dev\/block\/platform\/omap\/omap_hsmmc.0\/by-name\/boot;/block=auto;/' anykernel/anykernel.sh
+          sed -i 's/is_slot_device=0;/is_slot_device=1;/' anykernel/anykernel.sh
+          cd anykernel
+          rm -rf .git
+          zip -r9 "../KSUN-v3.4.2-SUSFS2.4.0-oscar-$(date +%Y%m%d).zip" *
+
+      - name: Upload Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: KSUN-v3.4.2-SUSFS2.4.0-oscar
+          path: KSUN-v3.4.2-SUSFS2.4.0-oscar-*.zip
