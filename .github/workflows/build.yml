@@ -98,16 +98,12 @@ jobs:
                   f.write(ih)
           EOF
 
-      - name: Setup SUSFS (5.4)
+      - name: Setup SUSFS 2.4.0 (5.4 backport)
         run: |
-          # Clone SUSFS 5.4 backport repository and apply
-          git clone --depth=1 -b susfs_5.4 https://github.com/fogos-5-4/susfs_5.4.git susfs_5.4
-          cp susfs_5.4/kernel_patches/fs/* fs/
-          cp susfs_5.4/kernel_patches/include/linux/* include/linux/
-          # Apply main SUSFS patch
-          patch -p1 < susfs_5.4/kernel_patches/50_add_susfs_in_kernel-*.patch || true
-          # Force enable KSU and SUSFS configs in defconfig
-          sed -i 's/# CONFIG_KSU is not set/CONFIG_KSU=y/' arch/arm64/configs/holi-qgki_defconfig
+          git clone --depth=1 https://github.com/limtis0/susfs-240-qgki54.git susfs_240
+          # Apply patch series using the repository's apply script
+          bash susfs_240/scripts/apply.sh "$PWD"
+          # Force enable KSU + SUSFS configs in defconfig
           echo "CONFIG_KSU=y" >> arch/arm64/configs/holi-qgki_defconfig
           echo "CONFIG_KSU_MANUAL_HOOK=y" >> arch/arm64/configs/holi-qgki_defconfig
           echo "# CONFIG_KSU_KPROBE_HOOK is not set" >> arch/arm64/configs/holi-qgki_defconfig
