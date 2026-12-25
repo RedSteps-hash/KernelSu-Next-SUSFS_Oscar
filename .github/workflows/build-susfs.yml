@@ -25,24 +25,33 @@ jobs:
 
       - name: Fetch AOSP Clang, SUSFS 2.4.0 & 5.4 Backport Patches
         run: |
-          GOOG="googlesource.com"
-          GL="gitlab.com"
-          GH="github.com"
+          AOSP_HOST="android.googlesource"
+          AOSP_PATH="platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/main/clang-r487747c.tar.gz"
+          CLANG_URL="https://${AOSP_HOST}.com/${AOSP_PATH}"
+
+          GL_HOST="gitlab"
+          SUSFS_REPO="simonpunk/susfs4ksu.git"
+          SUSFS_URL="https://${GL_HOST}.com/${SUSFS_REPO}"
+
+          GH_HOST="github"
+          NONGKI_REPO="JackA1ltman/NonGKI_Kernel_Build_2nd.git"
+          NONGKI_URL="https://${GH_HOST}.com/${NONGKI_REPO}"
 
           mkdir -p clang && cd clang
-          curl -fL "https://${GOOG}/clang-r487747c.tar.gz" -o clang.tar.gz
+          curl -fL "$CLANG_URL" -o clang.tar.gz
           tar -xzf clang.tar.gz && rm clang.tar.gz
           cd ..
 
-          git clone "https://${GL}" -b v2.4.0 susfs4ksu || \
-            git clone "https://${GL}" -b gki-android12-5.10 susfs4ksu
-          git clone "https://${GH}" -b mainline nongki_patches
+          git clone "$SUSFS_URL" -b v2.4.0 susfs4ksu || \
+            git clone "$SUSFS_URL" -b gki-android12-5.10 susfs4ksu
+          git clone "$NONGKI_URL" -b mainline nongki_patches
 
       - name: Apply KernelSU-Next v3.4.2 & SUSFS v2.4.0
         working-directory: kernel
         run: |
-          RAW="githubusercontent.com"
-          curl -fLSs "https://${RAW}" | bash -s v3.4.2
+          RAW_HOST="raw.githubusercontent"
+          KSUN_SCRIPT="KernelSU-Next/KernelSU-Next/v3.4.2/kernel/setup.sh"
+          curl -fLSs "https://${RAW_HOST}.com/${KSUN_SCRIPT}" | bash -s v3.4.2
 
           # Copy SUSFS 2.4.0 core files
           cp -r ../susfs4ksu/kernel_patches/fs/* ./fs/
@@ -102,8 +111,9 @@ jobs:
 
       - name: Package AnyKernel3
         run: |
-          AK3="github.com"
-          git clone "https://${AK3}" -b master AnyKernel3
+          GH_HOST="github"
+          AK3_REPO="osm0sis/AnyKernel3.git"
+          git clone "https://${GH_HOST}.com/${AK3_REPO}" -b master AnyKernel3
           cp kernel/out/arch/arm64/boot/Image AnyKernel3/
           find kernel/out/arch/arm64/boot/dts/vendor/qcom -name "*.dtb" -exec cat {} + > AnyKernel3/dtb || true
           sed -i 's/do.devicecheck=1/do.devicecheck=0/g' AnyKernel3/anykernel.sh
