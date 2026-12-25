@@ -1,1 +1,118 @@
+name: Build Realme SM6375 (KSU-Next v3.4.2 + SUSFS v2.4.0)
 
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Free Disk Space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost
+          df -h
+
+      - name: Install Build Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bc bison build-essential ccache curl flex git libssl-dev libelf-dev python3 zip zstd
+
+      - name: Checkout Kernel Source
+        uses: actions/checkout@v4
+        with:
+          path: kernel
+          depth: 1
+
+      - name: Fetch AOSP Clang, SUSFS 2.4.0 & 5.4 Backport Patches
+        run: |
+          GOOG="googlesource.com"
+          GL="gitlab.com"
+          GH="github.com"
+
+          mkdir -p clang && cd clang
+          curl -fL "https://${GOOG}/clang-r487747c.tar.gz" -o clang.tar.gz
+          tar -xzf clang.tar.gz && rm clang.tar.gz
+          cd ..
+
+          git clone "https://${GL}" -b v2.4.0 susfs4ksu || \
+            git clone "https://${GL}" -b gki-android12-5.10 susfs4ksu
+          git clone "https://${GH}" -b mainline nongki_patches
+
+      - name: Apply KernelSU-Next v3.4.2 & SUSFS v2.4.0
+        working-directory: kernel
+        run: |
+          RAW="githubusercontent.com"
+          curl -fLSs "https://${RAW}" | bash -s v3.4.2
+
+          # Copy SUSFS 2.4.0 core files
+          cp -r ../susfs4ksu/kernel_patches/fs/* ./fs/
+          cp -r ../susfs4ksu/kernel_patches/include/linux/* ./include/linux/
+
+          # Apply 5.4 SUSFS kernel patch & non-GKI KSU hooks
+          patch -p1 < ../nongki_patches/Patches/Patch/susfs_patch_to_5.4.patch || true
+          bash ../nongki_patches/Patches/backport_patches.sh || true
+
+          # Patch KernelSU-Next v3.4.2
+          cd KernelSU-Next
+          patch -p1 --fuzz=3 < ../../susfs4ksu/kernel_patches/KernelSU/10_enable_susfs_for_ksu.patch || true
+          cd ..
+
+      - name: Upload patch rejects
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: patch-rejects
+          path: |
+            **/*.rej
+            **/*.orig
+
+      - name: Configure & Build Kernel
+        working-directory: kernel
+        run: |
+          export PATH="$GITHUB_WORKSPACE/clang/bin:$PATH"
+          make O=out ARCH=arm64 vendor/holi-qgki_defconfig vendor/debugfs.config
+
+          ./scripts/config --file out/.config \
+            -e KSU \
+            -e KSU_SUSFS \
+            -e KSU_SUSFS_SUS_PATH \
+            -e KSU_SUSFS_SUS_MOUNT \
+            -e KSU_SUSFS_SUS_KSTAT \
+            -e KSU_SUSFS_TRY_UMOUNT \
+            -e KSU_SUSFS_SPOOF_UNAME \
+            -e KSU_SUSFS_ENABLE_LOG \
+            -e KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS \
+            -e KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG \
+            -e KSU_SUSFS_OPEN_REDIRECT \
+            -e KSU_SUSFS_SUS_MAP
+
+          make O=out ARCH=arm64 olddefconfig
+          make -j$(nproc) O=out ARCH=arm64 \
+            CC=clang \
+            LLVM=1 \
+            LLVM_IAS=1 \
+            LD=ld.lld \
+            AR=llvm-ar \
+            NM=llvm-nm \
+            OBJCOPY=llvm-objcopy \
+            OBJDUMP=llvm-objdump \
+            STRIP=llvm-strip \
+            CROSS_COMPILE=aarch64-linux-gnu- \
+            CROSS_COMPILE_ARM32=arm-linux-gnueabi-
+
+      - name: Package AnyKernel3
+        run: |
+          AK3="github.com"
+          git clone "https://${AK3}" -b master AnyKernel3
+          cp kernel/out/arch/arm64/boot/Image AnyKernel3/
+          find kernel/out/arch/arm64/boot/dts/vendor/qcom -name "*.dtb" -exec cat {} + > AnyKernel3/dtb || true
+          sed -i 's/do.devicecheck=1/do.devicecheck=0/g' AnyKernel3/anykernel.sh
+          sed -i 's/block=\/dev\/block\/platform\/omap\/omap_hsmmc.0\/by-name\/boot;/block=auto;/g' AnyKernel3/anykernel.sh
+          sed -i 's/is_slot_device=0;/is_slot_device=1;/g' AnyKernel3/anykernel.sh
+          cd AnyKernel3 && zip -r9 ../SM6375-KSUN-v3.4.2-SUSFS2.4.0.zip * -x .git README.md *placeholder
+
+      - name: Upload Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SM6375-KSUN-v3.4.2-SUSFS2.4.0
+          path: SM6375-KSUN-v3.4.2-SUSFS2.4.0.zip
