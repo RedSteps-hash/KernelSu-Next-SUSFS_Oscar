@@ -26,8 +26,8 @@ jobs:
       - name: Fetch AOSP Clang, SUSFS 2.4.0 & 5.4 Backport Patches
         run: |
           mkdir -p clang && cd clang
-          curl -LO "https://googlesource.com"
-          tar -xzf clang-r487747c.tar.gz && rm clang-r487747c.tar.gz
+          curl -fL "https://googlesource.com" -o clang.tar.gz
+          tar -xzf clang.tar.gz && rm clang.tar.gz
           cd ..
 
           git clone https://gitlab.com -b v2.4.0 susfs4ksu || \
@@ -110,4 +110,3 @@ jobs:
         with:
           name: SM6375-KSUN-v3.4.2-SUSFS2.4.0
           path: SM6375-KSUN-v3.4.2-SUSFS2.4.0.zip
-
