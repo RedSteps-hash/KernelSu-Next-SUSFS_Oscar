@@ -25,14 +25,10 @@ jobs:
         with:
           depth: 1
 
-      - name: Setup AOSP Clang (r487747c)
+      - name: Setup AOSP Clang
         run: |
-          GH_HOST="github"
-          CLANG_REPO="msft-mirror-aosp/platform.prebuilts.clang.host.linux-x86"
-          git clone --depth=1 --filter=blob:none --sparse -b android14-qpr2-release "https://${GH_HOST}.com/${CLANG_REPO}.git" clang_repo
-          cd clang_repo && git sparse-checkout set clang-r487747c && cd ..
-          mv clang_repo/clang-r487747c clang
-          rm -rf clang_repo
+          mkdir -p clang
+          curl -LSs "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/main/clang-r530567.tar.gz" | tar -xz -C clang
 
       - name: Setup KernelSU-Next v3.4.2
         run: |
