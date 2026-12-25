@@ -114,7 +114,16 @@ jobs:
           echo "CONFIG_KSU_SUSFS_TRY_UMOUNT=y" >> arch/arm64/configs/holi-qgki_defconfig
           echo "CONFIG_KSU_SUSFS_SPOOF_UNAME=y" >> arch/arm64/configs/holi-qgki_defconfig
           echo "CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS=y" >> arch/arm64/configs/holi-qgki_defconfig
-
+    
+      - name: Upload patch rejects
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: patch-rejects
+          path: |
+            **/*.rej
+            **/*.orig
+    
       - name: Setup AOSP Clang
         run: |
           mkdir -p clang
