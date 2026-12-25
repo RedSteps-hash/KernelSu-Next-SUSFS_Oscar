@@ -51,7 +51,7 @@ static int seq_show(struct seq_file *m, void *v)
 		put_files_struct(files);
 	}
 
-		if (ret)
+	if (ret)
 		return ret;
 
 #ifdef CONFIG_KSU_SUSFS_SUS_KSTAT
@@ -74,7 +74,7 @@ static int seq_show(struct seq_file *m, void *v)
 #ifdef CONFIG_KSU_SUSFS_SUS_MOUNT
 	if (likely(susfs_is_current_proc_umounted())) {
 		struct mount *mnt = real_mount(file->f_path.mnt);
-		if (mnt->mnt_id >= DEFAULT_KSU_MNT_ID) {	
+		if (mnt->mnt_id >= DEFAULT_KSU_MNT_ID) {
 			struct path path;
 			char *pathname = kmalloc(PAGE_SIZE, GFP_KERNEL);
 			char *dpath;
@@ -107,23 +107,17 @@ out_kfree:
 			goto orig_flow;
 		}
 	}
-
 #endif // #ifdef CONFIG_KSU_SUSFS_SUS_MOUNT
 #if defined(CONFIG_KSU_SUSFS_SUS_MOUNT) || defined(CONFIG_KSU_SUSFS_SUS_KSTAT)
 orig_flow:
-	seq_printf(m, "pos:\t%lli\nflags:\t0%o\nmnt_id:\t%i\nino:\t%lu\n",
-		   (long long)file->f_pos, f_flags,
-		   real_mount(file->f_path.mnt)->mnt_id,
-		   file_inode(file)->i_ino);
-bypass_orig_flow:
-#else
-	seq_printf(m, "pos:\t%lli\nflags:\t0%o\nmnt_id:\t%i\nino:\t%lu\n",
-		   (long long)file->f_pos, f_flags,
-		   real_mount(file->f_path.mnt)->mnt_id,
-		   file_inode(file)->i_ino);
 #endif
-
-	show_fd_locks(m, file, files);
+	seq_printf(m, "pos:\t%lli\nflags:\t0%o\nmnt_id:\t%i\nino:\t%lu\n",
+		   (long long)file->f_pos, f_flags,
+		   real_mount(file->f_path.mnt)->mnt_id,
+		   file_inode(file)->i_ino);
+#if defined(CONFIG_KSU_SUSFS_SUS_MOUNT) || defined(CONFIG_KSU_SUSFS_SUS_KSTAT)
+bypass_orig_flow:
+#endif
 
 	show_fd_locks(m, file, files);
 	if (seq_has_overflowed(m))
